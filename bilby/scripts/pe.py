@@ -9,6 +9,7 @@ import os
 import json
 import pickle
 import hashlib
+import signal
 
 # parse commands
 parser = optparse.OptionParser()
@@ -70,7 +71,13 @@ parser.add_option("--asd_CE40high", action="store_true", default=False, help="us
 parser.add_option("--asd_CE40low", action="store_true", default=False, help="use the 1.0 MW CE40 ASD")
 parser.add_option("--asd_CE20high", action="store_true", default=False, help="use the 1.5 MW CE20 ASD (default)")
 parser.add_option("--asd_CE20low", action="store_true", default=False, help="use the 1.0 MW CE20 ASD")
-parser.add_option("--asd_A1", type="string", default='/home/pratyusava.baral/Modified_Dispersion/asd/Aplus_asd.txt')
+parser.add_option("--data_dir", type="string", default='/home/pratyusava.baral/Modified_Dispersion',
+                  help="directory holding asd/ and detector_configurations/ (use '.' when HTCondor transfers them)")
+parser.add_option("--asd_A1", type="string", default=None, help="A1 ASD file (default: <data_dir>/asd/Aplus_asd.txt)")
+parser.add_option("--max_run_time", type="float", default=0,
+                  help="seconds after which to checkpoint and exit with --exit_code (0: never)")
+parser.add_option("--exit_code", type="int", default=130,
+                  help="exit code after a checkpoint; set to the submit file's checkpoint_exit_code")
 
 
 
@@ -90,7 +97,10 @@ if options.asd_CE20high and options.asd_CE20low:
     parser.error("--asd_CE20high and --asd_CE20low are mutually exclusive")
 if not 0 < options.A_min < options.A_max:
     parser.error("need 0 < --A_min < --A_max")
-ASD_DIR = '/home/pratyusava.baral/Modified_Dispersion/asd'
+ASD_DIR = f"{options.data_dir}/asd"
+IFO_DIR = f"{options.data_dir}/detector_configurations/bilby"
+if options.asd_A1 is None:
+    options.asd_A1 = f"{ASD_DIR}/Aplus_asd.txt"
 asd_CE40 = f"{ASD_DIR}/CE40km_{'1p0' if options.asd_CE40low else '1p5'}MW_aLIGO_coat_strain.txt"
 asd_CE20 = f"{ASD_DIR}/CE20km_{'1p0' if options.asd_CE20low else '1p5'}MW_aLIGO_coat_strain.txt"
 print(f"CE40 ASD: {asd_CE40}")
@@ -152,7 +162,7 @@ waveform_generator = bilby.gw.WaveformGenerator(
 frequencies_asd, strain_asd = np.loadtxt(asd_CE40, unpack=True)
         
 ifos = []
-ifo = bilby.gw.detector.load_interferometer('/home/pratyusava.baral/Modified_Dispersion/detector_configurations/bilby/CE40.ifo')
+ifo = bilby.gw.detector.load_interferometer(f'{IFO_DIR}/CE40.ifo')
 ifo.power_spectral_density = bilby.gw.detector.PowerSpectralDensity(
             frequency_array=frequencies_asd,
             asd_array=strain_asd
@@ -161,7 +171,7 @@ ifos.append(ifo)
 
 if options.A1:
     frequencies_asd, strain_asd = np.loadtxt(options.asd_A1, unpack=True)
-    ifo = bilby.gw.detector.load_interferometer('/home/pratyusava.baral/Modified_Dispersion/detector_configurations/bilby/A1.ifo')
+    ifo = bilby.gw.detector.load_interferometer(f'{IFO_DIR}/A1.ifo')
     ifo.power_spectral_density = bilby.gw.detector.PowerSpectralDensity(
             frequency_array=frequencies_asd,
             asd_array=strain_asd
@@ -171,7 +181,7 @@ if options.A1:
 if options.CE20:
     print(f"CE20 ASD: {asd_CE20}")
     frequencies_asd, strain_asd = np.loadtxt(asd_CE20, unpack=True)
-    ifo = bilby.gw.detector.load_interferometer('/home/pratyusava.baral/Modified_Dispersion/detector_configurations//bilby/CE20.ifo')
+    ifo = bilby.gw.detector.load_interferometer(f'{IFO_DIR}/CE20.ifo')
     ifo.power_spectral_density = bilby.gw.detector.PowerSpectralDensity(
             frequency_array=frequencies_asd,
             asd_array=strain_asd
@@ -301,11 +311,16 @@ else:
     likelihood_RB = pickle.load(open(path_to_likelihood, "rb"))
 
 
+if options.max_run_time > 0:
+    # bilby checkpoints on SIGALRM and exits with exit_code; HTCondor then
+    # restarts the job from the transferred resume file
+    signal.alarm(int(options.max_run_time))
+
 result = bilby.run_sampler(
     likelihood=likelihood_RB, priors=priors, sampler='dynesty', use_ratio=True,
     nlive=options.nlive, walks=options.walks, maxmcmc=options.maxmcmc, naccept=options.nact, npool=options.npool,
     injection_parameters=injection_parameters, sample = 'acceptance-walk',
-    outdir=outdir, label=options.label, dlogz=options.dlogz)#FIXME 
+    outdir=outdir, label=options.label, dlogz=options.dlogz, exit_code=options.exit_code)#FIXME 
   
 
 # Make a corner plot.

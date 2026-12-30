@@ -1,0 +1,32 @@
+Bootstrap: docker
+From: python:3.11-slim
+
+# Runtime image for bilby/scripts/pe.py: the pinned Python stack plus the
+# bilby-x-g fork installed non-editable, so a job can never pick up a
+# different checkout. Build with container/build_cit.sh.
+
+%files
+    bilby-x-g /opt/bilby-x-g
+    requirements-pe.txt /opt/requirements-pe.txt
+
+%post
+    set -e
+    apt-get update
+    apt-get install -y --no-install-recommends git
+    rm -rf /var/lib/apt/lists/*
+    pip install --no-cache-dir "pip==24.0" "setuptools==79.0.1" wheel
+    pip install --no-cache-dir -r /opt/requirements-pe.txt
+    git config --global --add safe.directory /opt/bilby-x-g
+    pip install --no-cache-dir --no-deps /opt/bilby-x-g
+    rm -rf /opt/bilby-x-g
+    python -c "import bilby, dynesty, numpy, lal; print('bilby', bilby.__version__, 'dynesty', dynesty.__version__, 'numpy', numpy.__version__)" | tee /opt/VERSIONS
+
+%environment
+    export MPLBACKEND=Agg
+    export OMP_NUM_THREADS=1
+
+%runscript
+    exec python "$@"
+
+%test
+    python -c "import bilby; print(bilby.__version__)"
