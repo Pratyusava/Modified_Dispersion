@@ -1,0 +1,28 @@
+# a = 0.5, flow5 (CE40 + CE20 + A1), in the PE container (no shared filesystem).
+# Before submitting:  bash $(MD)/container/build_cit.sh   ->  $(MD)/container/pe_08096b53.sif
+MD     = /home/pratyusava.baral/Modified_Dispersion
+IMAGE  = $(MD)/container/pe_08096b53.sif
+
+universe        = container
+container_image = $(IMAGE)
+executable      = /usr/local/bin/python
+transfer_executable = false
+arguments = "pe.py $(macroj) --data_dir . --outdir results/$(Process) --a 0.5 --A_max 5 --sample-CE-arrival-time --CE20 --A1 --nlive 500 --nact 16 --dlogz 0.01 --chi 10 --epsilon 0.1 -1245 --mode_array '[[2,2], [3,2], [3,3], [4,4]]' --npool 4 --max_run_time 14400 --exit_code 77"
+
+should_transfer_files   = YES
+when_to_transfer_output = ON_EXIT_OR_EVICT
+transfer_input_files    = $(MD)/bilby/scripts/pe.py, $(MD)/asd, $(MD)/detector_configurations
+transfer_output_files   = results
+transfer_checkpoint_files = results
+checkpoint_exit_code    = 77
+
+accounting_group = ligo.dev.o4.cbc.pe.lalinferenceonline
+request_cpus   = 4
+request_memory = 15000M
+request_disk   = 6G
+max_retries    = 3
+notification   = never
+output = logs/$(Process).out
+error  = logs/$(Process).err
+log    = logs/$(Process).log
+queue macroj from ../index_1p5MW_flow5.txt
